@@ -1,0 +1,966 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+
+// External Library Imports (Simulated/Assumed available in the environment)
+// window.THREE, window.d3 are assumed to be loaded globally.
+
+// =================================================================
+// 0. DUMMY DATA
+// =================================================================
+
+const datasetData = [
+    { name: "Narratives fMRI", participants: 18, type: "fMRI, Story" },
+    { name: "Huth (2016) Speech", participants: 7, type: "fMRI, Speech" },
+    { name: "Pereira (2018)", participants: 9, type: "fMRI, Sentence" }
+];
+
+const comparisonData = [
+    { model: "BERT-base", wernickes: 0.82, brocas: 0.65, auditory: 0.78 },
+    { model: "GPT-2", wernickes: 0.75, brocas: 0.68, auditory: 0.72 },
+    { model: "RoBERTa", wernickes: 0.79, brocas: 0.63, auditory: 0.75 }
+];
+
+// =================================================================
+// 1. D3.JS VISUALIZATION HELPERS (PAGE 2 & 5)
+// =================================================================
+
+const useDatasetChart = (data, isVisible) => {
+    const svgRef = useRef(null);
+
+    const renderChart = useCallback(() => {
+        if (!isVisible || !svgRef.current) return;
+
+        const d3 = window.d3;
+        const container = svgRef.current.parentElement;
+        const svg = d3.select(svgRef.current);
+        svg.selectAll("*").remove();
+
+        const margin = { top: 20, right: 20, bottom: 40, left: 50 };
+        const width = container.clientWidth - margin.left - margin.right;
+        const height = container.clientHeight - margin.top - margin.bottom;
+
+        const g = svg.append("g")
+            .attr("transform", translate(${margin.left},${margin.top}));
+
+        const x = d3.scaleBand()
+            .domain(data.map(d => d.name))
+            .range([0, width])
+            .padding(0.3);
+
+        const y = d3.scaleLinear()
+            .domain([0, d3.max(data, d => d.participants) + 2])
+            .range([height, 0]);
+
+        // Axes
+        g.append("g")
+            .attr("transform", translate(0,${height}))
+            .call(d3.axisBottom(x).tickSizeOuter(0))
+            .selectAll("text")
+            .attr("fill", "#94a3b8");
+
+        g.append("g")
+            .call(d3.axisLeft(y).ticks(5))
+            .selectAll("text")
+            .attr("fill", "#94a3b8");
+
+        // Bars
+        g.selectAll(".bar")
+            .data(data)
+            .enter().append("rect")
+            .attr("class", "bar")
+            .attr("x", d => x(d.name))
+            .attr("y", d => y(0))
+            .attr("width", x.bandwidth())
+            .attr("height", d => height - y(0))
+            .attr("rx", 6)
+            .attr("fill", "#a855f7")
+            .transition()
+            .duration(1000)
+            .attr("y", d => y(d.participants))
+            .attr("height", d => height - y(d.participants));
+
+        // Y-Axis Label
+        svg.append("text")
+            .attr("transform", "rotate(-90)")
+            .attr("y", 0)
+            .attr("x", 0 - (height / 2))
+            .attr("dy", "1em")
+            .style("text-anchor", "middle")
+            .attr("fill", "#f1f5f9")
+            .text("Number of Participants");
+    }, [data, isVisible]);
+
+    useEffect(() => {
+        renderChart();
+        window.addEventListener('resize', renderChart);
+        return () => window.removeEventListener('resize', renderChart);
+    }, [renderChart]);
+
+    return svgRef;
+};
+
+const useComparisonChart = (data, isVisible) => {
+    const svgRef = useRef(null);
+
+    const renderChart = useCallback(() => {
+        if (!isVisible || !svgRef.current) return;
+
+        const d3 = window.d3;
+        const container = svgRef.current.parentElement;
+        const svg = d3.select(svgRef.current);
+        svg.selectAll("*").remove();
+
+        const margin = { top: 20, right: 20, bottom: 40, left: 50 };
+        const width = container.clientWidth - margin.left - margin.right;
+        const height = container.clientHeight - margin.top - margin.bottom;
+
+        const g = svg.append("g")
+            .attr("transform", translate(${margin.left},${margin.top}));
+
+        const subgroups = ['wernickes', 'brocas', 'auditory'];
+        const groups = data.map(d => d.model);
+
+        const x = d3.scaleBand()
+            .domain(groups)
+            .range([0, width])
+            .padding(0.2);
+
+        const y = d3.scaleLinear()
+            .domain([0, 1])
+            .range([height, 0]);
+
+        const xSubgroup = d3.scaleBand()
+            .domain(subgroups)
+            .range([0, x.bandwidth()])
+            .padding(0.05);
+
+        const color = d3.scaleOrdinal()
+            .domain(subgroups)
+            .range(['#a855f7', '#22d3ee', '#f87171']);
+
+        // Axes
+        g.append("g")
+            .attr("transform", translate(0,${height}))
+            .call(d3.axisBottom(x).tickSizeOuter(0))
+            .selectAll("text")
+            .attr("fill", "#94a3b8");
+
+        g.append("g")
+            .call(d3.axisLeft(y).ticks(5))
+            .selectAll("text")
+            .attr("fill", "#94a3b8");
+
+        // Bars
+        g.append("g")
+            .selectAll("g")
+            .data(data)
+            .join("g")
+            .attr("transform", d => translate(${x(d.model)},0))
+            .selectAll("rect")
+            .data(d => subgroups.map(key => ({ key: key, value: d[key], model: d.model })))
+            .join("rect")
+            .attr("x", d => xSubgroup(d.key))
+            .attr("y", d => y(0))
+            .attr("width", xSubgroup.bandwidth())
+            .attr("height", d => height - y(0))
+            .attr("rx", 3)
+            .attr("fill", d => color(d.key))
+            .transition()
+            .duration(1000)
+            .attr("y", d => y(d.value))
+            .attr("height", d => height - y(d.value));
+
+        // Legend (Simplified for vertical space)
+        const legend = g.append("g")
+            .attr("font-family", "Inter, sans-serif")
+            .attr("font-size", 10)
+            .attr("text-anchor", "end")
+            .selectAll("g")
+            .data(subgroups.slice().reverse())
+            .join("g")
+            .attr("transform", (d, i) => translate(0,${i * 20}));
+
+        legend.append("rect")
+            .attr("x", width - 19)
+            .attr("width", 19)
+            .attr("height", 19)
+            .attr("fill", color)
+            .attr("rx", 3);
+
+        legend.append("text")
+            .attr("x", width - 24)
+            .attr("y", 9.5)
+            .attr("dy", "0.32em")
+            .attr("fill", "#f1f5f9")
+            .text(d => {
+                if (d === 'wernickes') return "Wernicke's";
+                if (d === 'brocas') return "Broca's";
+                if (d === 'auditory') return "Auditory Cortex";
+                return d;
+            });
+
+        // Y-Axis Label
+        svg.append("text")
+            .attr("transform", "rotate(-90)")
+            .attr("y", 0)
+            .attr("x", 0 - (height / 2))
+            .attr("dy", "1em")
+            .style("text-anchor", "middle")
+            .attr("fill", "#f1f5f9")
+            .text("Max Pearson Correlation (r)");
+    }, [data, isVisible]);
+
+    useEffect(() => {
+        renderChart();
+        window.addEventListener('resize', renderChart);
+        return () => window.removeEventListener('resize', renderChart);
+    }, [renderChart]);
+
+    return svgRef;
+};
+
+// =================================================================
+// 2. THREE.JS ANIMATION HOOKS (PAGE 1 & 4)
+// =================================================================
+
+const useParticleBackground = (isVisible) => {
+    const canvasRef = useRef(null);
+    const animationRef = useRef(null);
+    const particlesRef = useRef(null);
+
+    const animateParticles = useCallback(() => {
+        if (particlesRef.current.renderer && particlesRef.current.scene && particlesRef.current.camera) {
+            particlesRef.current.mesh.rotation.y += 0.0005;
+            particlesRef.current.mesh.rotation.x += 0.0002;
+            particlesRef.current.renderer.render(particlesRef.current.scene, particlesRef.current.camera);
+        }
+        animationRef.current = requestAnimationFrame(animateParticles);
+    }, []);
+
+    useEffect(() => {
+        if (!isVisible || !canvasRef.current || !window.THREE) return;
+
+        const canvas = canvasRef.current;
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+
+        const scene = new window.THREE.Scene();
+        const camera = new window.THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
+        const renderer = new window.THREE.WebGLRenderer({ canvas: canvas, alpha: true });
+        renderer.setSize(width, height);
+        camera.position.z = 5;
+
+        // Particle Geometry Setup
+        const geometry = new window.THREE.BufferGeometry();
+        const particleCount = 2000;
+        const positions = new Float32Array(particleCount * 3);
+        const colors = new Float32Array(particleCount * 3);
+
+        for (let i = 0; i < particleCount * 3; i += 3) {
+            positions[i] = (Math.random() - 0.5) * 10;
+            positions[i + 1] = (Math.random() - 0.5) * 10;
+            positions[i + 2] = (Math.random() - 0.5) * 10;
+            colors[i] = 0.6 + Math.random() * 0.4;
+            colors[i + 1] = Math.random() * 0.5;
+            colors[i + 2] = 0.8 + Math.random() * 0.2;
+        }
+
+        geometry.setAttribute('position', new window.THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new window.THREE.BufferAttribute(colors, 3));
+
+        const material = new window.THREE.PointsMaterial({
+            size: 0.015,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.8,
+            blending: window.THREE.AdditiveBlending
+        });
+
+        const particles = new window.THREE.Points(geometry, material);
+        scene.add(particles);
+
+        // Store references
+        particlesRef.current = { scene, camera, renderer, mesh: particles };
+
+        const handleResize = () => {
+            if (particlesRef.current) {
+                const newWidth = window.innerWidth;
+                const newHeight = window.innerHeight;
+                particlesRef.current.camera.aspect = newWidth / newHeight;
+                particlesRef.current.camera.updateProjectionMatrix();
+                particlesRef.current.renderer.setSize(newWidth, newHeight);
+            }
+        };
+
+        window.addEventListener('resize', handleResize);
+
+        animateParticles();
+
+        return () => {
+            cancelAnimationFrame(animationRef.current);
+            window.removeEventListener('resize', handleResize);
+            if (renderer) renderer.dispose();
+        };
+    }, [isVisible, animateParticles]);
+
+    return canvasRef;
+};
+
+const useBrainVisualization = (isVisible, layer, updateCorrelation) => {
+    const containerRef = useRef(null);
+    const animationRef = useRef(null);
+    const brainStateRef = useRef({ renderer: null, scene: null, camera: null, mesh: null });
+
+    const toRad = (degrees) => degrees * (Math.PI / 180);
+
+    const animateBrain = useCallback(() => {
+        const { renderer, scene, camera, mesh } = brainStateRef.current;
+        if (renderer && scene && camera) {
+            renderer.render(scene, camera);
+        }
+        if (mesh) {
+            mesh.children.forEach(marker => {
+                 // Simple pulsing animation for hotspots
+                const scale = 1 + 0.1 * Math.sin(Date.now() * 0.005);
+                marker.scale.set(scale, scale, scale);
+            });
+        }
+        animationRef.current = requestAnimationFrame(animateBrain);
+    }, []);
+
+    const initBrain = useCallback(() => {
+        if (!isVisible || !containerRef.current || !window.THREE) return;
+
+        const container = containerRef.current;
+        // Cleanup previous instance
+        if (brainStateRef.current.renderer) {
+            container.removeChild(brainStateRef.current.renderer.domElement);
+            if (animationRef.current) cancelAnimationFrame(animationRef.current);
+        }
+
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+
+        const scene = new window.THREE.Scene();
+        const camera = new window.THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
+        const renderer = new window.THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setSize(width, height);
+        renderer.setClearColor(0x000000, 0);
+        container.appendChild(renderer.domElement);
+
+        camera.position.z = 5;
+
+        // Lighting
+        scene.add(new window.THREE.AmbientLight(0xffffff, 0.5));
+        const directionalLight = new window.THREE.DirectionalLight(0xffffff, 1);
+        directionalLight.position.set(1, 1, 1).normalize();
+        scene.add(directionalLight);
+
+        // Brain Geometry
+        const geometry = new window.THREE.IcosahedronGeometry(1.5, 1);
+        const material = new window.THREE.MeshPhongMaterial({
+            color: 0x475569,
+            wireframe: false,
+            transparent: true,
+            opacity: 0.9,
+            shininess: 10
+        });
+        const brainMesh = new window.THREE.Mesh(geometry, material);
+        scene.add(brainMesh);
+
+        // Hotspots (Active Regions)
+        const hotspots = [
+            { position: new window.THREE.Vector3(1, 1, 0), color: 0xff0000, region: "Wernicke's" },
+            { position: new window.THREE.Vector3(-1, 0.5, 0), color: 0x00ffff, region: "Broca's" },
+            { position: new window.THREE.Vector3(0, -1, 0.5), color: 0xffa500, region: "Auditory" }
+        ];
+
+        hotspots.forEach(spot => {
+            const markerGeo = new window.THREE.SphereGeometry(0.15, 16, 16);
+            const markerMat = new window.THREE.MeshBasicMaterial({ color: spot.color, transparent: true, opacity: 0.8 });
+            const marker = new window.THREE.Mesh(markerGeo, markerMat);
+            marker.position.copy(spot.position);
+            marker.userData.region = spot.region;
+            brainMesh.add(marker);
+        });
+
+        // Controls (Drag Rotation)
+        const rotateSpeed = 0.005;
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+
+        const handleMouseDown = (e) => {
+            e.preventDefault();
+            isDragging = true;
+            previousMousePosition.x = e.clientX;
+            previousMousePosition.y = e.clientY;
+            container.style.cursor = 'grabbing';
+        };
+
+        const handleMouseUp = () => {
+            isDragging = false;
+            container.style.cursor = 'grab';
+        };
+
+        const handleMouseMove = (e) => {
+            if (!isDragging) return;
+            const deltaX = e.clientX - previousMousePosition.x;
+            const deltaY = e.clientY - previousMousePosition.y;
+
+            brainMesh.rotation.y += toRad(deltaX * rotateSpeed * 10);
+            brainMesh.rotation.x += toRad(deltaY * rotateSpeed * 10);
+
+            previousMousePosition.x = e.clientX;
+            previousMousePosition.y = e.clientY;
+        };
+
+        // Touch events for mobile
+        const handleTouchStart = (e) => {
+            isDragging = true;
+            previousMousePosition.x = e.touches[0].clientX;
+            previousMousePosition.y = e.touches[0].clientY;
+            container.style.cursor = 'grabbing';
+        };
+
+        const handleTouchMove = (e) => {
+            if (!isDragging || e.touches.length === 0) return;
+            e.preventDefault();
+            const deltaX = e.touches[0].clientX - previousMousePosition.x;
+            const deltaY = e.touches[0].clientY - previousMousePosition.y;
+
+            brainMesh.rotation.y += toRad(deltaX * rotateSpeed * 10);
+            brainMesh.rotation.x += toRad(deltaY * rotateSpeed * 10);
+
+            previousMousePosition.x = e.touches[0].clientX;
+            previousMousePosition.y = e.touches[0].clientY;
+        };
+
+        container.addEventListener('mousedown', handleMouseDown);
+        document.addEventListener('mouseup', handleMouseUp);
+        document.addEventListener('mousemove', handleMouseMove);
+        container.addEventListener('touchstart', handleTouchStart, { passive: false });
+        document.addEventListener('touchend', handleMouseUp);
+        container.addEventListener('touchmove', handleTouchMove, { passive: false });
+
+
+        const handleResize = () => {
+            const newWidth = container.clientWidth;
+            const newHeight = container.clientHeight;
+            camera.aspect = newWidth / newHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(newWidth, newHeight);
+        };
+        window.addEventListener('resize', handleResize);
+
+        brainStateRef.current = { renderer, scene, camera, mesh: brainMesh, controlsListeners: { handleMouseDown, handleMouseUp, handleMouseMove, handleTouchStart, handleTouchMove } };
+
+        brainMesh.rotation.x = toRad(-15);
+        brainMesh.rotation.y = toRad(-30);
+
+        animateBrain();
+
+        return () => {
+            cancelAnimationFrame(animationRef.current);
+            window.removeEventListener('resize', handleResize);
+            // Remove controls listeners
+            container.removeEventListener('mousedown', handleMouseDown);
+            document.removeEventListener('mouseup', handleMouseUp);
+            document.removeEventListener('mousemove', handleMouseMove);
+            container.removeEventListener('touchstart', handleTouchStart);
+            document.removeEventListener('touchend', handleMouseUp);
+            container.removeEventListener('touchmove', handleTouchMove);
+
+            if (renderer) renderer.dispose();
+            brainStateRef.current = { renderer: null, scene: null, camera: null, mesh: null };
+        };
+    }, [isVisible, animateBrain]);
+
+    useEffect(() => {
+        if (isVisible) {
+            const cleanup = initBrain();
+            // Call update after brain initializes to apply initial layer data
+            if(updateCorrelation) updateCorrelation(layer);
+            return cleanup;
+        }
+    }, [isVisible, layer, initBrain, updateCorrelation]);
+
+    return containerRef;
+};
+
+// =================================================================
+// 3. MAIN APP COMPONENT
+// =================================================================
+
+const App = () => {
+    const [currentPage, setCurrentPage] = useState('home');
+    const [layerValue, setLayerValue] = useState(6);
+    const [sentenceInput, setSentenceInput] = useState('');
+    const [selectedModel, setSelectedModel] = useState('BERT');
+    const [correlationData, setCorrelationData] = useState({});
+
+    // This is required for the Brain Visualization hook to access the current mesh state.
+    const brainStateRef = useRef({ renderer: null, scene: null, camera: null, mesh: null });
+
+    // Handler for Brain Mapping controls (Moved definition up)
+    const handleUpdateBrainVisualization = useCallback((layer) => {
+        const currentLayer = layer || layerValue;
+
+        // Simple correlation mock update logic
+        const baseCorr = (currentLayer / 12) * 0.4 + 0.4;
+        const wernickes = (baseCorr + Math.random() * 0.1).toFixed(2);
+        const brocas = (baseCorr - Math.random() * 0.1).toFixed(2);
+        const auditory = (baseCorr + Math.random() * 0.05).toFixed(2);
+        const occipital = (baseCorr * 0.5 - Math.random() * 0.1).toFixed(2);
+
+        setCorrelationData({ wernickes, brocas, auditory, occipital });
+
+        // Optional: Simple visual change to the 3D brain on data update
+        const mesh = brainStateRef.current.mesh;
+        if (mesh) {
+            mesh.rotation.z += 0.05;
+        }
+    }, [layerValue]);
+
+    // Refs for visualization targets (Now calls handleUpdateBrainVisualization after it's defined)
+    const datasetSvgRef = useDatasetChart(datasetData, currentPage === 'datasets');
+    const comparisonSvgRef = useComparisonChart(comparisonData, currentPage === 'insights');
+    const particleCanvasRef = useParticleBackground(currentPage === 'home');
+    const brainContainerRef = useBrainVisualization(currentPage === 'brain-mapping', layerValue, handleUpdateBrainVisualization);
+
+
+    const navLinks = [
+        { id: 'home', label: 'Home' },
+        { id: 'datasets', label: 'Datasets' },
+        { id: 'models', label: 'Models' },
+        { id: 'brain-mapping', label: 'Brain Mapping' },
+        { id: 'insights', label: 'Insights' },
+    ];
+
+    // Handler for Model Explorer simulation
+    const simulateActivation = () => {
+        const sentence = sentenceInput.trim() || "The quick brown fox jumps over the lazy dog.";
+        const tokens = sentence.split(/\s+/).filter(t => t.length > 0).map(t => t.replace(/[^a-zA-Z0-9]/g, ''));
+
+        const layerBlocks = document.querySelectorAll('#architecture-diagram .layer-block');
+
+        // Reset and clear previous animations
+        layerBlocks.forEach(layer => {
+            layer.style.transform = 'scale(1)';
+            layer.style.borderColor = '#4b5563';
+            layer.querySelector('.activation-dot').style.display = 'none';
+        });
+
+        let delay = 0;
+        layerBlocks.forEach((layer, index) => {
+            const dot = layer.querySelector('.activation-dot');
+            const layerNumber = layer.dataset.layer;
+
+            setTimeout(() => {
+                // Highlight layer and show dot
+                layer.style.transform = 'scale(1.03)';
+                layer.style.borderColor = '#22d3ee';
+                if(dot) dot.style.display = 'block';
+
+                layer.querySelector('p').textContent = Embedding Updated: ${Math.floor(Math.random() * 100)}% Contextualized at Layer ${layerNumber};
+            }, delay);
+
+            setTimeout(() => {
+                // Reset highlight
+                layer.style.transform = 'scale(1)';
+                layer.style.borderColor = '#4b5563';
+                if(dot) dot.style.display = 'none';
+
+                // Final message transition
+                if (index === layerBlocks.length - 1) {
+                     layer.style.borderColor = '#a855f7';
+                     layer.querySelector('h3').textContent = 'Output: Correlate with fMRI BOLD Signal';
+                     layer.querySelector('p').textContent = 'Final Embedding Ready for Brain Alignment (Regression Model Input).';
+                }
+            }, delay + 1000);
+
+            delay += 1200;
+        });
+    };
+
+    // JSX for correlation grid on Brain Mapping page
+    const CorrelationGrid = () => (
+        <div className="bg-secondary-dark p-6 rounded-2xl shadow-xl border border-accent-cyan/20">
+            <h3 className="text-xl font-bold text-accent-cyan mb-4">Layer {layerValue} vs. Key Brain Regions</h3>
+            <div id="correlation-grid" className="grid grid-cols-2 gap-3 text-center">
+                <div className={p-3 rounded-lg font-semibold text-white shadow-md transition duration-300 ${correlationData.wernickes > 0.7 ? 'bg-red-600/70' : 'bg-red-500/50'}}>
+                    Wernicke's: {correlationData.wernickes || 'N/A'}
+                </div>
+                <div className={p-3 rounded-lg font-semibold text-white shadow-md transition duration-300 ${correlationData.brocas > 0.6 ? 'bg-red-500/50' : 'bg-red-400/50'}}>
+                    Broca's: {correlationData.brocas || 'N/A'}
+                </div>
+                <div className="p-3 rounded-lg bg-green-500/50 font-semibold text-white shadow-md">
+                    Parietal Lobe: {(correlationData.auditory * 0.5 + 0.15).toFixed(2) || 'N/A'}
+                </div>
+                <div className="p-3 rounded-lg bg-green-600/70 font-semibold text-white shadow-md">
+                    Occipital: {correlationData.occipital || 'N/A'}
+                </div>
+            </div>
+            <p className="text-sm text-gray-400 mt-4">
+                (Simulated Data) Pearson correlation (r) between {selectedModel} Layer {layerValue} activation and fMRI BOLD signal in key regions.
+            </p>
+        </div>
+    );
+
+    // JSX for token display on Model Explorer page
+    const TokensDisplay = () => {
+        const sentence = sentenceInput.trim() || "The quick brown fox jumps over the lazy dog.";
+        const tokens = sentence.split(/\s+/).filter(t => t.length > 0).map(t => t.replace(/[^a-zA-Z0-9]/g, ''));
+        const displayTokens = tokens.slice(0, 5);
+        const remainingTokens = tokens.length - 5;
+
+        return (
+            <div id="tokens-display" className="mt-2 flex flex-wrap gap-2 text-sm text-gray-300">
+                {displayTokens.map((token, index) => (
+                    <span key={index} className="token-item bg-gray-700/50 px-3 py-1 rounded-full text-accent-cyan transition duration-500 hover:scale-105">
+                        {token}
+                    </span>
+                ))}
+                {remainingTokens > 0 && (
+                    <span className="bg-gray-700/50 px-3 py-1 rounded-full text-xs text-gray-500">
+                        ... {remainingTokens} more tokens
+                    </span>
+                )}
+            </div>
+        );
+    };
+
+
+    // =================================================================
+    // 4. RENDER METHOD
+    // =================================================================
+
+    return (
+        <div className="bg-primary-dark min-h-screen">
+            <style>
+                {`
+                /* Custom styles from original HTML */
+                body {
+                    background-color: #0f172a;
+                    color: #f1f5f9;
+                    font-family: 'Inter', sans-serif;
+                    overflow-x: hidden;
+                }
+
+                .content-section {
+                    min-height: calc(100vh - 80px);
+                    padding-top: 80px;
+                }
+
+                #brain-container {
+                    width: 100%;
+                    height: 500px;
+                    cursor: grab;
+                    touch-action: none;
+                    border-radius: 12px;
+                    background: rgba(0, 0, 0, 0.2);
+                }
+
+                #three-canvas {
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    width: 100%;
+                    height: 100%;
+                    z-index: 1;
+                    opacity: 0.3;
+                }
+
+                .hero-content {
+                    position: relative;
+                    z-index: 2;
+                }
+
+                ::-webkit-scrollbar {
+                    width: 8px;
+                }
+
+                ::-webkit-scrollbar-thumb {
+                    background: #a855f7;
+                    border-radius: 4px;
+                }
+                `}
+            </style>
+            {/* Global Navigation */}
+            <nav className="fixed top-0 left-0 right-0 z-50 bg-secondary-dark/90 backdrop-blur-sm shadow-xl">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="flex justify-between items-center h-16">
+                        <div className="flex-shrink-0 text-xl font-extrabold text-white">
+                            <span className="text-accent-cyan">Neuro</span><span className="text-accent-purple">BERT</span>
+                        </div>
+                        <div className="flex space-x-6">
+                            {navLinks.map(link => (
+                                <button
+                                    key={link.id}
+                                    onClick={() => setCurrentPage(link.id)}
+                                    className={`nav-link text-sm font-medium transition duration-200 ${
+                                        currentPage === link.id ? 'text-accent-purple font-bold border-b-2 border-accent-purple' : 'hover:text-accent-cyan text-gray-300'
+                                    }`}
+                                >
+                                    {link.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            </nav>
+
+            {/* Main Content Container */}
+            <main id="app-container">
+
+                {/* 1. Home Page – Project Overview */}
+                {currentPage === 'home' && (
+                    <section id="home" className="content-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center relative">
+                        <canvas ref={particleCanvasRef} id="three-canvas"></canvas>
+                        <div className="hero-content text-center py-20 md:py-32">
+                            <h1 className="text-6xl md:text-8xl font-extrabold tracking-tight text-white mb-4 leading-tight bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #22d3ee, #a855f7)', animation: 'gradient-shift 10s ease infinite', backgroundSize: '200% 200%' }}>
+                                Bridging AI and Neuroscience
+                            </h1>
+                            <p className="text-xl md:text-3xl text-gray-300 font-light mb-10 mt-6 max-w-3xl mx-auto animate-float">
+                                Mapping Transformer Activations to Human Brain Responses in NLP Tasks.
+                            </p>
+
+                            <div className="bg-secondary-dark/70 backdrop-blur-sm p-8 rounded-2xl shadow-2xl max-w-4xl mx-auto text-left border border-accent-cyan/20">
+                                <h2 className="text-2xl font-bold text-accent-cyan mb-3">Project Objective</h2>
+                                <p className="text-gray-300 mb-6">
+                                    To analyze the fundamental relationship between transformer model activations (e.g., BERT, GPT) and human brain activity during NLP tasks by correlating deep learning model representations with fMRI responses.
+                                </p>
+                                <h2 className="text-2xl font-bold text-accent-purple mb-3">Research Questions</h2>
+                                <ul className="list-disc list-inside text-gray-400 space-y-2 ml-4">
+                                    <li>How do transformer models process text in comparison to human brain activity?</li>
+                                    <li>Which brain regions align with different linguistic embeddings from transformers?</li>
+                                    <li>Can transformer model activations predict brain activity, and vice versa?</li>
+                                </ul>
+                            </div>
+
+                            <button onClick={() => setCurrentPage('datasets')} className="mt-12 px-10 py-4 text-lg font-semibold text-white bg-gradient-to-r from-accent-cyan to-accent-purple rounded-full shadow-lg hover:shadow-accent-purple/50 transition transform hover:scale-105 duration-300">
+                                Start Exploration →
+                            </button>
+                        </div>
+                    </section>
+                )}
+
+                {/* 2. Dataset Explorer Page */}
+                {currentPage === 'datasets' && (
+                    <section id="datasets" className="content-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <h1 className="text-4xl font-bold text-white mb-10 border-b border-secondary-dark pb-4">
+                            Dataset Explorer <span className="text-accent-cyan">| Source Data</span>
+                        </h1>
+
+                        <div className="grid md:grid-cols-3 gap-8 mb-16">
+                            {datasetData.map((data, index) => (
+                                <div key={index} className="bg-secondary-dark p-6 rounded-xl shadow-xl hover:shadow-accent-purple/30 transition duration-300 border border-secondary-dark hover:border-accent-purple/50">
+                                    <span className="text-sm font-semibold text-accent-cyan bg-accent-cyan/10 px-3 py-1 rounded-full">Type: {data.type}</span>
+                                    <h2 className="text-2xl font-bold text-white mt-3 mb-2">{data.name}</h2>
+                                    <p className="text-gray-400 mb-4 text-sm">
+                                        {data.name === "Narratives fMRI" && "Participants listened to complex stories while their brain activity was recorded, providing rich, continuous data on natural language processing."}
+                                        {data.name === "Huth (2016) Speech" && "Detailed mapping of the brain's semantic system. Participants heard continuous speech while fMRI responses were recorded."}
+                                        {data.name === "Pereira (2018)" && "Participants read sentences and performed semantic processing, ideal for studying how the brain processes sentence structure and meaning."}
+                                    </p>
+                                    <p className="text-sm text-gray-300">
+                                        <strong className="text-accent-purple">Participants:</strong> {data.participants} |
+                                        <strong className="text-accent-purple"> {data.name.includes("Huth") ? 'Total Hours' : 'Total Words/Sentences'}:</strong> {data.name === "Narratives fMRI" ? "~100k" : data.name.includes("Huth") ? "2.5/subj" : "384"}
+                                    </p>
+                                    <a href="#" target="_blank" className="block mt-4 text-accent-cyan hover:text-white font-medium text-sm">
+                                        Access Dataset Link →
+                                    </a>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="bg-secondary-dark p-8 rounded-2xl shadow-2xl border border-accent-cyan/20">
+                            <h2 className="text-2xl font-bold text-accent-cyan mb-4">Dataset Comparison: Participants</h2>
+                            <div id="dataset-chart-container" className="w-full h-80">
+                                <svg ref={datasetSvgRef} id="dataset-chart" className="w-full h-full"></svg>
+                            </div>
+                            <p className="text-sm text-gray-400 mt-4">
+                                Interactive visualization of key metrics, generated using D3.js.
+                            </p>
+                        </div>
+                    </section>
+                )}
+
+                {/* 3. Model Explorer Page */}
+                {currentPage === 'models' && (
+                    <section id="models" className="content-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <h1 className="text-4xl font-bold text-white mb-10 border-b border-secondary-dark pb-4">
+                            Model Explorer <span className="text-accent-purple">| Activation Flow</span>
+                        </h1>
+
+                        <div className="grid lg:grid-cols-3 gap-8">
+                            <div className="lg:col-span-1 bg-secondary-dark p-6 rounded-2xl shadow-xl border border-accent-purple/20 h-fit sticky top-20">
+                                <h2 className="text-2xl font-bold text-accent-purple mb-4">Input Sentence & Model</h2>
+                                <div className="mb-4">
+                                    <label htmlFor="model-select" className="block text-sm font-medium text-gray-300 mb-2">Select Transformer Model</label>
+                                    <select id="model-select" value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className="w-full p-3 bg-primary-dark border border-accent-purple/50 rounded-lg focus:ring-accent-purple focus:border-accent-purple">
+                                        <option value="BERT">BERT-base</option>
+                                        <option value="GPT-2">GPT-2 (Small)</option>
+                                        <option value="RoBERTa">RoBERTa-base</option>
+                                    </select>
+                                </div>
+
+                                <div className="mb-6">
+                                    <label htmlFor="sentence-input" className="block text-sm font-medium text-gray-300 mb-2">Input Sentence</label>
+                                    <textarea id="sentence-input" rows="3" value={sentenceInput} onChange={(e) => setSentenceInput(e.target.value)} className="w-full p-3 bg-primary-dark border border-accent-cyan/50 rounded-lg focus:ring-accent-cyan focus:border-accent-cyan resize-none" placeholder="The quick brown fox jumps over the lazy dog."></textarea>
+                                </div>
+
+                                <button onClick={simulateActivation} className="w-full py-3 text-lg font-semibold text-white bg-gradient-to-r from-accent-purple to-pink-500 rounded-lg shadow-md hover:shadow-pink-500/50 transition duration-300">
+                                    Run Activation Simulation
+                                </button>
+                                <p className="text-xs text-gray-500 mt-3 text-center">Simulated layer-wise embedding changes will appear on the right.</p>
+                            </div>
+
+                            <div className="lg:col-span-2 bg-secondary-dark p-6 rounded-2xl shadow-xl border border-accent-cyan/20">
+                                <h2 className="text-2xl font-bold text-accent-cyan mb-4">Transformer Architecture Flow</h2>
+                                <div id="architecture-diagram" className="space-y-6">
+                                    <div className="p-4 bg-primary-dark rounded-xl shadow-inner border border-gray-700">
+                                        <h3 className="font-semibold text-lg text-accent-cyan">0. Input Tokens</h3>
+                                        <TokensDisplay />
+                                    </div>
+
+                                    <div className="relative flex justify-center py-2">
+                                        <div id="activation-line" className="absolute w-1 h-full bg-accent-purple/50"></div>
+                                        <div className="space-y-12">
+                                            <div className="layer-block p-4 bg-primary-dark rounded-xl shadow-lg border border-gray-700 relative transition duration-500" data-layer="1">
+                                                <h3 className="font-semibold text-lg text-white">Layer 1: Initial Embedding</h3>
+                                                <p className="text-xs text-gray-400 mt-1">Contextualized Embedding Output (Semantic & Syntax Mix)</p>
+                                                <div className="activation-dot w-3 h-3 bg-accent-cyan rounded-full absolute -left-1.5 top-1/2 -translate-y-1/2 shadow-lg animate-pulse" style={{display: 'none'}}></div>
+                                            </div>
+                                            <div className="layer-block p-4 bg-primary-dark rounded-xl shadow-lg border border-gray-700 relative transition duration-500" data-layer="6">
+                                                <h3 className="font-semibold text-lg text-white">Layer 6: Mid-Level Attention</h3>
+                                                <p className="text-xs text-gray-400 mt-1">Refined Context & Positional Encoding</p>
+                                                <div className="activation-dot w-3 h-3 bg-accent-cyan rounded-full absolute -left-1.5 top-1/2 -translate-y-1/2 shadow-lg animate-pulse" style={{display: 'none'}}></div>
+                                            </div>
+                                            <div className="layer-block p-4 bg-primary-dark rounded-xl shadow-lg border border-gray-700 relative transition duration-500" data-layer="12">
+                                                <h3 className="font-semibold text-lg text-white">Layer 12: Deep Contextualization</h3>
+                                                <p className="text-xs text-gray-400 mt-1">Final Representation (Highest Correlation with fMRI)</p>
+                                                <div className="activation-dot w-3 h-3 bg-accent-cyan rounded-full absolute -left-1.5 top-1/2 -translate-y-1/2 shadow-lg animate-pulse" style={{display: 'none'}}></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                )}
+
+                {/* 4. Brain Mapping Visualization Page */}
+                {currentPage === 'brain-mapping' && (
+                    <section id="brain-mapping" className="content-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <h1 className="text-4xl font-bold text-white mb-10 border-b border-secondary-dark pb-4">
+                            Brain Mapping <span className="text-accent-cyan">| AI-Brain Alignment</span>
+                        </h1>
+
+                        <div className="grid lg:grid-cols-3 gap-8">
+                            <div className="lg:col-span-2 bg-secondary-dark p-6 rounded-2xl shadow-xl border border-accent-cyan/20">
+                                <h2 className="text-2xl font-bold text-white mb-4">Interactive 3D Brain Viewer</h2>
+                                <div ref={brainContainerRef} id="brain-container" className="w-full h-[500px]"></div>
+                                <p className="text-sm text-gray-400 mt-4 text-center">
+                                    Drag to rotate. Active regions are colored based on correlation strength with the selected Transformer Layer.
+                                </p>
+                            </div>
+
+                            <div className="lg:col-span-1 space-y-8">
+                                <div className="bg-secondary-dark p-6 rounded-2xl shadow-xl border border-accent-purple/20">
+                                    <h3 className="text-xl font-bold text-accent-purple mb-4">Visualization Controls</h3>
+                                    <div className="mb-4">
+                                        <label htmlFor="model-toggle" className="block text-sm font-medium text-gray-300 mb-2">Model Comparison</label>
+                                        <select id="model-toggle" value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className="w-full p-3 bg-primary-dark border border-accent-purple/50 rounded-lg focus:ring-accent-purple focus:border-accent-purple">
+                                            <option value="BERT">BERT-base</option>
+                                            <option value="GPT-2">GPT-2 (for comparison)</option>
+                                        </select>
+                                    </div>
+                                    <div className="mb-4">
+                                        <label htmlFor="layer-slider" className="block text-sm font-medium text-gray-300 mb-4">Transformer Layer (1-12)</label>
+                                        <input
+                                            type="range"
+                                            id="layer-slider"
+                                            min="1"
+                                            max="12"
+                                            value={layerValue}
+                                            onChange={(e) => setLayerValue(parseInt(e.target.value))}
+                                            onMouseUp={() => handleUpdateBrainVisualization(layerValue)}
+                                            onTouchEnd={() => handleUpdateBrainVisualization(layerValue)}
+                                            className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer range-lg"
+                                        />
+                                        <p className="text-sm text-center text-accent-cyan mt-2">Layer <span id="layer-value">{layerValue}</span></p>
+                                    </div>
+                                </div>
+                                <CorrelationGrid />
+                            </div>
+                        </div>
+                    </section>
+                )}
+
+                {/* 5. Insights & Evaluation Page */}
+                {currentPage === 'insights' && (
+                    <section id="insights" className="content-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <h1 className="text-4xl font-bold text-white mb-10 border-b border-secondary-dark pb-4">
+                            Insights & Evaluation <span className="text-accent-purple">| Key Findings</span>
+                        </h1>
+
+                        <div className="mb-16">
+                            <h2 className="text-3xl font-bold text-accent-cyan mb-6">Key Takeaways from Regression Analysis</h2>
+                            <div className="grid md:grid-cols-3 gap-6">
+                                <div className="bg-secondary-dark p-6 rounded-xl shadow-xl border-t-4 border-accent-cyan/80">
+                                    {/* Using MathJax style for rho, which is compatible */}
+                                    <span className="text-4xl font-extrabold text-accent-cyan block mb-2">0.82 $\rho$</span>
+                                    <h3 className="text-lg font-semibold text-white">Deep Context Alignment</h3>
+                                    <p className="text-gray-400 text-sm mt-1">Highest correlation found between Layer 11/12 (Deep BERT) and activity in *Wernicke's Area* (semantic processing).</p>
+                                </div>
+                                <div className="bg-secondary-dark p-6 rounded-xl shadow-xl border-t-4 border-accent-purple/80">
+                                    <span className="text-4xl font-extrabold text-accent-purple block mb-2">GPT-2 Edge</span>
+                                    <h3 className="text-lg font-semibold text-white">Syntactic Fidelity</h3>
+                                    <p className="text-gray-400 text-sm mt-1">Early layers of GPT-2 showed marginally stronger correlation with *Broca's area*, suggesting better initial handling of syntactic structure.</p>
+                                </div>
+                                <div className="bg-secondary-dark p-6 rounded-xl shadow-xl border-t-4 border-pink-500/80">
+                                    <span className="text-4xl font-extrabold text-pink-500 block mb-2">Future Predictor</span>
+                                    <h3 className="text-lg font-semibold text-white">Brain State Prediction</h3>
+                                    <p className="text-gray-400 text-sm mt-1">Transformer embeddings successfully predicted fMRI BOLD signals with $R^2$ &gt; $0.65$ across auditory cortex regions.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="bg-secondary-dark p-8 rounded-2xl shadow-2xl border border-accent-purple/20 mb-16">
+                            <h2 className="text-2xl font-bold text-accent-purple mb-4">Model Correlation Comparison (Max Pearson r vs. Regions)</h2>
+                            <div id="comparison-chart-container" className="w-full h-96">
+                                <svg ref={comparisonSvgRef} id="comparison-chart" className="w-full h-full"></svg>
+                            </div>
+                        </div>
+
+                        <div>
+                            <h2 className="text-3xl font-bold text-accent-cyan mb-6">Future Work & Directions</h2>
+                            <div className="grid md:grid-cols-3 gap-6">
+                                <div className="bg-secondary-dark p-6 rounded-xl shadow-xl border border-gray-700">
+                                    <h3 className="text-xl font-semibold text-white mb-2">Multi-Modal Integration</h3>
+                                    <p className="text-gray-400 text-sm">Expand analysis to models that process both text and images to map brain regions for cross-modal tasks.</p>
+                                </div>
+                                <div className="bg-secondary-dark p-6 rounded-xl shadow-xl border border-gray-700">
+                                    <h3 className="text-xl font-semibold text-white mb-2">Deep Learning Improvements</h3>
+                                    <p className="text-gray-400 text-sm">Utilize new transformer architectures (LLaMA, T5) and fine-tune model layers explicitly to maximize brain activity prediction.</p>
+                                </div>
+                                <div className="bg-secondary-dark p-6 rounded-xl shadow-xl border border-gray-700">
+                                    <h3 className="text-xl font-semibold text-white mb-2">Linguistic Feature Analysis</h3>
+                                    <p className="text-gray-400 text-sm">Perform targeted analysis using linguistic properties (syntax tree depth, word frequency) to isolate specific brain-model alignment signals.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                )}
+            </main>
+
+            {/* Footer (Credits) */}
+            <footer className="bg-secondary-dark mt-16 py-6 border-t border-primary-dark">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-gray-500 text-sm">
+                    <p>&copy; 2024 AI-Neuroscience Research Hub. Built with React, Tailwind, Three.js, and D3.js.</p>
+                    <p className="mt-2">Core Research Team: Dr. Alex Mercer, Dr. Jane Smith, & Team Kairos</p>
+                </div>
+            </footer>
+        </div>
+    );
+};
+
+export default App;
